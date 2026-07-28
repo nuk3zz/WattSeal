@@ -82,4 +82,4 @@ jobs:
           generate_release_notes: true
           files: |
             WattSeal-windows.exe
-            WattSeal-macos
+            WattSeal-macos.dmg

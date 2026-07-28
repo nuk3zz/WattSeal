@@ -28,3 +28,6 @@
   Lankan edition does not spend CI time on or publish a Linux artifact.
 - Public release documentation should simply present Windows and macOS support
   without calling attention to platforms outside the selected release scope.
+- A raw Mach-O executable is not a macOS disk image and cannot become one by
+  renaming it. macOS releases must package the binary as `WattSeal.app` with an
+  Info.plist and icon, ad-hoc sign the bundle, and place it in a real DMG.

@@ -40,6 +40,7 @@ jobs:
             os-name: macOS arm64
             binary-src: target/release/WattSeal
             binary-dst-base: WattSeal-macos
+            ext: .dmg
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ inputs.check-only && 15 || 60 }}
@@ -89,13 +90,20 @@ jobs:
         if: ${{ !inputs.check-only }}
         run: cargo build --release
 
-      - name: Package
-        if: ${{ !inputs.check-only }}
+      - name: Package Windows executable
+        if: ${{ !inputs.check-only && matrix.os == 'windows-latest' }}
         shell: bash
         run: |
           FINAL_DST="${{ matrix.binary-dst-base }}${{ inputs.version-suffix }}${{ matrix.ext }}"
           cp "${{ matrix.binary-src }}" "$FINAL_DST"
-          chmod +x "$FINAL_DST" 2>/dev/null || true
+
+      - name: Package macOS disk image
+        if: ${{ !inputs.check-only && matrix.os == 'macos-latest' }}
+        shell: bash
+        run: |
+          FINAL_DST="${{ matrix.binary-dst-base }}${{ inputs.version-suffix }}${{ matrix.ext }}"
+          APP_VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
+          ./scripts/package-macos.sh "${{ matrix.binary-src }}" "$FINAL_DST" "$APP_VERSION"
 
       - name: Upload artifact
         if: ${{ !inputs.check-only && inputs.upload-artifacts }}
