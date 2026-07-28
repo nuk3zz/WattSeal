@@ -69,11 +69,17 @@ jobs:
           import re
           with open("Cargo.toml", "r", encoding="utf-8") as f:
               content = f.read()
-          match = re.search(r'^version = "(\d+)\.(\d+)\.(\d+)"', content, re.MULTILINE)
+          match = re.search(
+              r'^version = "(\d+)\.(\d+)\.(\d+)(?:-[^"]+)?"',
+              content,
+              re.MULTILINE,
+          )
+          if match is None:
+              raise RuntimeError("Cargo workspace version is not valid SemVer")
           major, minor, patch = match.group(1), match.group(2), int(match.group(3)) + 1
           new_version = f'{major}.{minor}.{patch}${{ inputs.version-suffix }}'
           new_content = re.sub(
-              r'^version = "\d+\.\d+\.\d+"',
+              r'^version = "\d+\.\d+\.\d+(?:-[^"]+)?"',
               f'version = "{new_version}"',
               content, count=1, flags=re.MULTILINE
           )
