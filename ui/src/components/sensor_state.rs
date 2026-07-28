@@ -759,7 +759,12 @@ impl SensorState {
             .into()
     }
 
-    fn process_card<'b>(&'b self, state: &'b ProcessesState, title: Option<&'b str>) -> Element<'b, Message, AppTheme> {
+    fn process_card<'b>(
+        &'b self,
+        state: &'b ProcessesState,
+        title: Option<&'b str>,
+        height: f32,
+    ) -> Element<'b, Message, AppTheme> {
         let header = self.chart_card_header(title, None);
         let energy_mode = self.time_range.is_energy_mode();
         let unit_str = self.time_range.power_unit();
@@ -898,7 +903,7 @@ impl SensorState {
 
         Container::new(Column::new().spacing(SPACING_LARGE).push(header).push(table_scrollable))
             .width(Length::Fill)
-            .height(Length::Fill)
+            .height(Length::Fixed(height + 104.0))
             .padding(Padding::from(PADDING_LARGE))
             .class(ContainerStyle::ComponentCard)
             .into()
@@ -947,7 +952,7 @@ impl SensorState {
             SensorCategory::Total(state) => {
                 self.sensor_chart_card(&state.power_graph, title, height, power, None, None)
             }
-            SensorCategory::Processes(state) => self.process_card(state, title),
+            SensorCategory::Processes(state) => self.process_card(state, title, height),
         }
     }
 }

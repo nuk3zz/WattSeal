@@ -185,6 +185,10 @@ impl DatabaseEntry for ProcessData {
         "process_data"
     }
 
+    fn zero() -> ComputedSensorData {
+        ComputedSensorData::Process(Vec::new())
+    }
+
     fn columns_static() -> &'static [(&'static str, &'static str)] {
         &[
             ("app_name", "TEXT NOT NULL"),

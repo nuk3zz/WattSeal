@@ -130,20 +130,20 @@ impl Display for TimeRange {
 pub enum AppLanguage {
     #[default]
     English,
-    French,
+    Sinhala,
 }
 
 impl AppLanguage {
     /// Returns all available languages.
     pub const fn all() -> &'static [AppLanguage] {
-        &[AppLanguage::English, AppLanguage::French]
+        &[AppLanguage::English, AppLanguage::Sinhala]
     }
 
     /// Returns the ISO language code.
     pub fn code(self) -> &'static str {
         match self {
             AppLanguage::English => "EN",
-            AppLanguage::French => "FR",
+            AppLanguage::Sinhala => "SI",
         }
     }
 
@@ -151,7 +151,7 @@ impl AppLanguage {
     pub fn from_code(code: &str) -> Self {
         match code {
             "EN" => AppLanguage::English,
-            "FR" => AppLanguage::French,
+            "SI" => AppLanguage::Sinhala,
             _ => AppLanguage::English,
         }
     }
@@ -161,7 +161,7 @@ impl Display for AppLanguage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             AppLanguage::English => write!(f, "English"),
-            AppLanguage::French => write!(f, "Français"),
+            AppLanguage::Sinhala => write!(f, "සිංහල"),
         }
     }
 }
@@ -174,12 +174,22 @@ pub struct CarbonIntensity {
 }
 
 impl CarbonIntensity {
-    /// Carbon intensity presets for various countries and the world average (updated in 2026).
+    /// Sri Lanka's average grid emissions for personal carbon-footprint reporting.
+    ///
+    /// Source: Sri Lanka Sustainable Energy Authority, Energy Balance 2022,
+    /// table 9.1. The published average emission factor is 0.4173 kg CO₂/kWh.
+    pub const SRI_LANKA: CarbonIntensity = CarbonIntensity {
+        label: "Sri Lanka (2022 average)",
+        g_per_kwh: 417.3,
+    };
+
+    /// Carbon intensity presets for Sri Lanka and other common grids.
     // Source:
     // Our World in Data, “Carbon intensity of electricity,” Our World in Data, 2022. https://ourworldindata.org/grapher/carbon-intensity-electricity
     // World average:
     // Emissions – Electricity 2025 – Analysis - IEA, “Emissions – Electricity 2025 – Analysis - IEA,” IEA, 2025. https://www.iea.org/reports/electricity-2025/emissions
     pub const PRESETS: &[CarbonIntensity] = &[
+        Self::SRI_LANKA,
         CarbonIntensity {
             label: "France",
             g_per_kwh: 42.0,
@@ -250,7 +260,7 @@ impl CarbonIntensity {
                 g_per_kwh: value,
             };
         }
-        *Self::PRESETS.iter().find(|p| p.label == "World average").unwrap()
+        Self::SRI_LANKA
     }
 }
 
@@ -266,60 +276,27 @@ impl Display for CarbonIntensity {
     }
 }
 
-/// Electricity cost preset for common countries / regions.
+/// Legacy electricity-cost setting retained only for database compatibility.
 #[derive(Debug, Clone, Copy)]
 pub struct ElectricityCost {
     pub label: &'static str,
-    /// Price in $/kWh.
-    pub usd_per_kwh: f64,
+    /// A legacy per-kWh field. Sri Lankan billing does not use this value.
+    pub lkr_per_kwh: f64,
 }
 
 impl ElectricityCost {
-    /// Electricity cost presets for various countries and the world average (updated in 2026).
-    // Source:
-    // Statista, “Electricity prices around the world 2018 | Statista,” Statista, 2018. https://www.statista.com/statistics/263492/electricity-prices-in-selected-countries/
-    // World average:
-    // Global Petrol Prices, “Electricity prices around the world, March 2019 | GlobalPetrolPrices.com,” GlobalPetrpPrices.com, 2023. https://www.globalpetrolprices.com/electricity_prices/
+    /// Marker for the automatic Sri Lankan block-tariff calculator.
+    pub const DEFAULT: ElectricityCost = ElectricityCost {
+        label: "Sri Lanka automatic domestic tariff",
+        lkr_per_kwh: 0.0,
+    };
+
+    /// No selectable fixed tariff bands are exposed: billing is automatic.
     pub const PRESETS: &[ElectricityCost] = &[
-        ElectricityCost {
-            label: "France",
-            usd_per_kwh: 0.28,
-        },
-        ElectricityCost {
-            label: "Germany",
-            usd_per_kwh: 0.4,
-        },
-        ElectricityCost {
-            label: "Spain",
-            usd_per_kwh: 0.25,
-        },
-        ElectricityCost {
-            label: "Italy",
-            usd_per_kwh: 0.42,
-        },
-        ElectricityCost {
-            label: "Netherlands",
-            usd_per_kwh: 0.28,
-        },
-        ElectricityCost {
-            label: "Switzerland",
-            usd_per_kwh: 0.37,
-        },
-        ElectricityCost {
-            label: "UK",
-            usd_per_kwh: 0.4,
-        },
-        ElectricityCost {
-            label: "USA (average)",
-            usd_per_kwh: 0.18,
-        },
-        ElectricityCost {
-            label: "World average",
-            usd_per_kwh: 0.17,
-        },
+        Self::DEFAULT,
         ElectricityCost {
             label: "Custom",
-            usd_per_kwh: 0.0,
+            lkr_per_kwh: 0.0,
         },
     ];
 
@@ -328,14 +305,14 @@ impl ElectricityCost {
     }
 
     /// Finds the matching preset or creates a custom entry.
-    pub fn from_usd_per_kwh(value: f64) -> Self {
+    pub fn from_lkr_per_kwh(value: f64) -> Self {
         Self::PRESETS
             .iter()
-            .find(|p| !p.is_custom() && (p.usd_per_kwh - value).abs() < 0.001)
+            .find(|p| !p.is_custom() && (p.lkr_per_kwh - value).abs() < 0.001)
             .copied()
             .unwrap_or(ElectricityCost {
                 label: "Custom",
-                usd_per_kwh: value,
+                lkr_per_kwh: value,
             })
     }
 
@@ -347,10 +324,10 @@ impl ElectricityCost {
         if let Ok(value) = label.trim().parse::<f64>() {
             return ElectricityCost {
                 label: "Custom",
-                usd_per_kwh: value,
+                lkr_per_kwh: value,
             };
         }
-        *Self::PRESETS.iter().find(|p| p.label == "World average").unwrap()
+        Self::DEFAULT
     }
 }
 
@@ -365,7 +342,42 @@ impl Display for ElectricityCost {
         if self.is_custom() {
             write!(f, "Custom")
         } else {
-            write!(f, "{} ({:.2} $/kWh)", self.label, self.usd_per_kwh)
+            write!(f, "{} (LKR {:.2}/kWh)", self.label, self.lkr_per_kwh)
         }
+    }
+}
+
+#[cfg(test)]
+mod localization_tests {
+    use super::{AppLanguage, CarbonIntensity, ElectricityCost};
+
+    #[test]
+    fn sri_lanka_is_the_default_carbon_intensity() {
+        assert_eq!(
+            CarbonIntensity::from_label("unknown").label,
+            CarbonIntensity::SRI_LANKA.label
+        );
+        assert!((CarbonIntensity::SRI_LANKA.g_per_kwh - 417.3).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn sri_lanka_automatic_tariff_is_the_legacy_setting_default() {
+        let default = ElectricityCost::from_label("unknown");
+        assert_eq!(default.label, ElectricityCost::DEFAULT.label);
+        assert_eq!(default.lkr_per_kwh, 0.0);
+    }
+
+    #[test]
+    fn only_english_and_sinhala_are_selectable() {
+        assert_eq!(AppLanguage::all(), &[AppLanguage::English, AppLanguage::Sinhala]);
+        assert_eq!(AppLanguage::from_code("FR"), AppLanguage::English);
+        assert_eq!(AppLanguage::from_code("SI").to_string(), "සිංහල");
+    }
+
+    #[test]
+    fn custom_lkr_cost_round_trips() {
+        let custom = ElectricityCost::from_lkr_per_kwh(37.5);
+        assert!(custom.is_custom());
+        assert!((custom.lkr_per_kwh - 37.5).abs() < f64::EPSILON);
     }
 }

@@ -21,15 +21,15 @@ resolver = "3"
 members = ["collector", "ui", "common", "mqtt"]
 
 [workspace.package]
-version = "1.0.2"
+version = "1.0.2-lk.1"
 authors = ["Damien PHILIPPE <damien.philippe@edu.esiee.fr>", "Paul MALLARD <paul.mallard@edu.esiee.fr>"]
 readme = "README.md"
 license = "GPL-3.0"
-homepage = "https://wattseal.com"
-repository = "https://github.com/Daminoup88/WattSeal"
+homepage = "https://github.com/nuk3zz/WattSeal"
+repository = "https://github.com/nuk3zz/WattSeal"
 keywords = ["power", "energy", "monitoring", "carbon", "emissions", "sustainability"]
 edition = "2024"
-description = "WattSeal is a tool to monitor and analyze the power consumption of your computer, providing insights into energy usage and carbon emissions."
+description = "Sri Lankan adaptation of WattSeal for monitoring PC power use, LKR electricity costs, and carbon emissions."
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1"
