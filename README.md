@@ -78,11 +78,11 @@ Grab the latest release for your operating system from the **[Releases page](htt
 | Your system | File to download |
 |---|---|
 | Windows (64-bit, primary) | `WattSeal-windows.exe` |
-| macOS (Apple Silicon) | `WattSeal-macos` |
+| macOS (Apple Silicon) | `WattSeal-macos.dmg` |
 
 The Sri Lankan edition publishes Windows and macOS release files, with Windows
-as the primary platform. WattSeal is a single executable file — no installation
-needed. Just download it, and you're ready for the next step.
+as the primary platform. The Windows build is a portable executable, while the
+macOS disk image contains a drag-and-drop application bundle.
 
 ---
 
@@ -104,7 +104,13 @@ The app will launch in the system tray in the taskbar and the dashboard will ope
 <details>
 <summary><strong>🍎 macOS</strong></summary>
 
-Run the app normally, WattSeal will work without admin privileges.
+1. Double-click `WattSeal-macos.dmg`
+2. Drag `WattSeal.app` into the Applications folder
+3. Open WattSeal from Applications
+
+WattSeal works without admin privileges. Because this open-source build is not
+Apple-notarized, macOS may ask you to confirm the first launch. If needed,
+right-click WattSeal, choose **Open**, and then confirm **Open**.
 
 </details>
 
