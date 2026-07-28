@@ -7,7 +7,6 @@ WattSeal shows you a live breakdown of power consumption of your PC, by componen
 Sri Lankan edition available in English and Sinhala.
 
 [![Windows](https://img.shields.io/badge/Windows-x86__64-0078D4?style=flat-square&logo=windows)](https://github.com/nuk3zz/WattSeal/releases)
-[![Linux](https://img.shields.io/badge/Linux-x86__64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/nuk3zz/WattSeal/releases)
 [![macOS](https://img.shields.io/badge/macOS-aarch64-000000?style=flat-square&logo=apple)](https://github.com/nuk3zz/WattSeal/releases)
 [![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)](LICENSE)
 
@@ -78,11 +77,12 @@ Grab the latest release for your operating system from the **[Releases page](htt
 
 | Your system | File to download |
 |---|---|
-| Windows (64-bit) | `WattSeal-windows.exe` |
-| Linux (64-bit) | `WattSeal-linux` |
+| Windows (64-bit, primary) | `WattSeal-windows.exe` |
 | macOS (Apple Silicon) | `WattSeal-macos` |
 
-WattSeal is a single executable file — no installation needed. Just download it, and you're ready for the next step.
+The Sri Lankan edition publishes Windows and macOS release files, with Windows
+as the primary platform. WattSeal is a single executable file — no installation
+needed. Just download it, and you're ready for the next step.
 
 ---
 
@@ -98,24 +98,6 @@ WattSeal doesn't need administrative privileges to run, but Windows needs a one-
 3. If prompted by User Account Control (UAC) to install the CPU MSR driver, click "Yes" to install it (this is a one-time step). If you click "No", WattSeal will still run but CPU power readings will be estimated.
 
 The app will launch in the system tray in the taskbar and the dashboard will open in a new window. If you close the dashboard, WattSeal will keep running in the background and you can reopen it by clicking the tray icon.
-
-</details>
-
-<details>
-<summary><strong>🐧 Linux</strong></summary>
-
-Open a terminal in the folder where you downloaded WattSeal and run:
-
-```bash
-chmod +x WattSeal-linux
-sudo ./WattSeal-linux
-```
-
-> **Note:** the only extra runtime dependency is an X11 system tray library.
-> If either `libappindicator` **or** `libayatana-appindicator` is installed
-> the app will show a tray icon with menu items; otherwise WattSeal will
-> simply run in the background without a tray icon (you can still open the
-> dashboard by re‑running the command).
 
 </details>
 
@@ -148,6 +130,9 @@ Run the app normally, WattSeal will work without admin privileges.
 ## Platform Support
 
 With admin privileges, WattSeal provides the most comprehensive power monitoring experience possible on each platform:
+
+The source retains upstream Linux support, but this Sri Lankan edition does not
+publish or test a Linux release artifact.
 
 |  | Windows | Linux | macOS |
 |---|:---:|:---:|:---:|
