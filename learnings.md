@@ -20,3 +20,6 @@
 - Workspace tests, compile checks, release build, and live normal/fullscreen
   visual checks passed. Existing macOS-only GPU conditional warnings remain
   unrelated to this adaptation.
+- A newly created GitHub fork may report Actions as enabled while no workflows
+  are registered. Reapplying the repository Actions permission registers the
+  inherited workflows before the next pull-request synchronization event.
