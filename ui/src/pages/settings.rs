@@ -1,6 +1,8 @@
+use chrono::{Local, TimeZone};
+use common::BillingPeriod;
 use iced::{
     Alignment, Element, Length,
-    widget::{Button, Column, Container, Row, Text, button, pick_list, text_input},
+    widget::{Button, Column, Container, Row, Scrollable, Text, button, pick_list, text_input},
 };
 
 use crate::{
@@ -16,9 +18,10 @@ use crate::{
     },
     themes::AppTheme,
     translations::{
-        custom_carbon_invalid, custom_carbon_placeholder, custom_kwh_cost_placeholder, kwh_cost_invalid, modal_close,
-        settings_carbon_intensity, settings_electricity_cost, settings_general, settings_language, settings_theme,
-        settings_title,
+        billing_description, billing_end_date, billing_period_summary, billing_start_date, billing_title,
+        custom_carbon_invalid, custom_carbon_placeholder, edit_newest_period, household_units, latest_periods,
+        modal_close, save_billing_period, settings_carbon_intensity, settings_general, settings_language,
+        settings_theme, settings_title, unknown_date,
     },
     types::{AppLanguage, CarbonIntensity, ElectricityCost},
 };
@@ -37,8 +40,13 @@ impl SettingsPage {
         language: AppLanguage,
         carbon_intensity: CarbonIntensity,
         custom_carbon_input: &'a str,
-        electricity_cost: ElectricityCost,
-        custom_kwh_cost_input: &'a str,
+        _electricity_cost: ElectricityCost,
+        _custom_kwh_cost_input: &'a str,
+        household_units_input: &'a str,
+        billing_start_date_input: &'a str,
+        billing_end_date_input: &'a str,
+        billing_periods: &'a [BillingPeriod],
+        billing_error: Option<&'a str>,
     ) -> Element<'a, Message, AppTheme> {
         let title = Text::new(settings_title(language))
             .size(FONT_SIZE_HEADER)
@@ -66,7 +74,14 @@ impl SettingsPage {
         );
 
         let carbon_row = carbon_intensity_row(language, carbon_intensity, custom_carbon_input);
-        let kwh_row = electricity_cost_row(language, electricity_cost, custom_kwh_cost_input);
+        let billing = billing_section(
+            language,
+            household_units_input,
+            billing_start_date_input,
+            billing_end_date_input,
+            billing_periods,
+            billing_error,
+        );
 
         let close_button: Button<'_, Message, AppTheme> = button(Text::new(modal_close(language)).size(FONT_SIZE_BODY))
             .class(ButtonStyle::Standard)
@@ -86,14 +101,92 @@ impl SettingsPage {
             .push(theme_row)
             .push(language_row)
             .push(carbon_row)
-            .push(kwh_row);
+            .push(billing);
 
-        Container::new(content)
+        Container::new(Scrollable::new(content).height(Length::Shrink))
             .width(Length::Fixed(520.0))
+            .max_height(720.0)
             .padding(PADDING_XLARGE)
             .class(ContainerStyle::ModalCard)
             .into()
     }
+}
+
+fn billing_section<'a>(
+    language: AppLanguage,
+    household_units_input: &'a str,
+    billing_start_date_input: &'a str,
+    billing_end_date_input: &'a str,
+    billing_periods: &'a [BillingPeriod],
+    billing_error: Option<&'a str>,
+) -> Element<'a, Message, AppTheme> {
+    let mut section = Column::new()
+        .spacing(8)
+        .push(
+            Text::new(billing_title(language))
+                .size(FONT_SIZE_SUBTITLE)
+                .font(FONT_BOLD),
+        )
+        .push(
+            Text::new(billing_description(language))
+                .size(FONT_SIZE_BODY)
+                .class(TextStyle::Muted),
+        )
+        .push(
+            text_input(household_units(language), household_units_input)
+                .on_input(Message::HouseholdUnitsInput)
+                .padding(PADDING_MEDIUM),
+        )
+        .push(
+            Row::new()
+                .spacing(8)
+                .push(
+                    text_input(billing_start_date(language), billing_start_date_input)
+                        .on_input(Message::BillingStartDateInput)
+                        .padding(PADDING_MEDIUM),
+                )
+                .push(
+                    text_input(billing_end_date(language), billing_end_date_input)
+                        .on_input(Message::BillingEndDateInput)
+                        .padding(PADDING_MEDIUM),
+                ),
+        )
+        .push(
+            button(Text::new(save_billing_period(language)))
+                .class(ButtonStyle::Standard)
+                .on_press(Message::SaveBillingPeriod),
+        );
+
+    if let Some(error) = billing_error {
+        section = section.push(Text::new(error).size(FONT_SIZE_BODY).class(TextStyle::Muted));
+    }
+    if !billing_periods.is_empty() {
+        section = section
+            .push(Text::new(latest_periods(language)).size(FONT_SIZE_BODY).font(FONT_BOLD))
+            .push(
+                button(Text::new(edit_newest_period(language)))
+                    .class(ButtonStyle::Standard)
+                    .on_press(Message::EditNewestBillingPeriod),
+            );
+        for period in billing_periods.iter().take(12) {
+            let end_date = Local
+                .timestamp_millis_opt(period.end_timestamp_ms)
+                .single()
+                .map(|date| date.format("%Y-%m-%d").to_string())
+                .unwrap_or_else(|| unknown_date(language).to_string());
+            section = section.push(
+                Text::new(billing_period_summary(
+                    language,
+                    &end_date,
+                    period.household_kwh,
+                    period.pc_kwh,
+                    period.pc_cost_lkr,
+                ))
+                .size(FONT_SIZE_BODY),
+            );
+        }
+    }
+    section.into()
 }
 
 /// Renders a label + single widget row, consistent with all settings rows.
@@ -148,64 +241,6 @@ fn carbon_intensity_row<'a>(
         .align_y(Alignment::Start)
         .push(
             Text::new(settings_carbon_intensity(language))
-                .size(FONT_SIZE_BODY)
-                .width(Length::FillPortion(2)),
-        )
-        .push(right_col)
-        .into()
-}
-
-fn electricity_cost_row<'a>(
-    language: AppLanguage,
-    electricity_cost: ElectricityCost,
-    custom_kwh_cost_input: &'a str,
-) -> Element<'a, Message, AppTheme> {
-    let custom_valid = custom_kwh_cost_input
-        .parse::<f64>()
-        .ok()
-        .filter(|&v| v >= 0.0)
-        .is_some();
-
-    let picker = pick_list(
-        ElectricityCost::PRESETS.to_vec(),
-        Some(electricity_cost),
-        Message::ChangeElectricityCost,
-    )
-    .width(Length::FillPortion(3))
-    .padding(PADDING_MEDIUM);
-
-    let right_col: Element<'_, Message, AppTheme> = if electricity_cost.is_custom() {
-        let input = text_input(custom_kwh_cost_placeholder(language), custom_kwh_cost_input)
-            .on_input(Message::CustomKwhCostInput)
-            .width(Length::Fill)
-            .padding(PADDING_MEDIUM);
-        let input_row = Row::new()
-            .spacing(4)
-            .align_y(Alignment::Center)
-            .push(input)
-            .push(Text::new("$/kWh").size(FONT_SIZE_BODY).class(TextStyle::Muted));
-        let mut col = Column::new()
-            .width(Length::FillPortion(3))
-            .spacing(4)
-            .push(picker)
-            .push(input_row);
-        if !custom_kwh_cost_input.is_empty() && !custom_valid {
-            col = col.push(
-                Text::new(kwh_cost_invalid(language))
-                    .size(FONT_SIZE_BODY)
-                    .class(TextStyle::Muted),
-            );
-        }
-        col.into()
-    } else {
-        picker.into()
-    };
-
-    Row::new()
-        .spacing(SPACING_LARGE)
-        .align_y(Alignment::Start)
-        .push(
-            Text::new(settings_electricity_cost(language))
                 .size(FONT_SIZE_BODY)
                 .width(Length::FillPortion(2)),
         )

@@ -20,11 +20,42 @@ pub fn run_migrations(conn: &mut Connection) -> Result<(), DatabaseError> {
         );
         migrate_v1_to_v2(&tx)?;
     }
+    if version < 3 {
+        migrate_v2_to_v3(&tx)?;
+    }
 
     tx.pragma_update(None, "user_version", DATABASE_TARGET_VERSION)?;
     tx.commit()?;
     crate::clog!("Migration to version {} complete.", DATABASE_TARGET_VERSION);
 
+    Ok(())
+}
+
+fn migrate_v2_to_v3(tx: &rusqlite::Transaction) -> Result<(), DatabaseError> {
+    tx.execute_batch(
+        r#"
+        CREATE TABLE IF NOT EXISTS billing_periods (
+            id                 INTEGER PRIMARY KEY,
+            start_timestamp_ms INTEGER NOT NULL,
+            end_timestamp_ms   INTEGER NOT NULL UNIQUE,
+            household_kwh      REAL NOT NULL,
+            pc_kwh             REAL NOT NULL,
+            pc_cost_lkr        REAL NOT NULL,
+            tariff_version     TEXT NOT NULL,
+            created_at_ms      INTEGER NOT NULL
+        );
+
+        UPDATE ui_settings
+        SET
+            language = CASE WHEN language = 'FR' THEN 'EN' ELSE language END,
+            carbon_intensity = CASE
+                WHEN carbon_intensity = 'World average'
+                THEN 'Sri Lanka (2022 average)'
+                ELSE carbon_intensity
+            END,
+            kwh_cost = 'Sri Lanka automatic domestic tariff';
+        "#,
+    )?;
     Ok(())
 }
 
@@ -198,4 +229,74 @@ fn migrate_v1_to_v2(tx: &rusqlite::Transaction) -> Result<(), DatabaseError> {
     )?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn v3_migration_preserves_sensor_history_and_replaces_legacy_settings() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            r#"
+            PRAGMA user_version = 2;
+            CREATE TABLE ui_settings (
+                id INTEGER PRIMARY KEY,
+                language TEXT NOT NULL,
+                carbon_intensity TEXT NOT NULL,
+                kwh_cost TEXT NOT NULL,
+                theme TEXT NOT NULL
+            );
+            INSERT INTO ui_settings VALUES (1, 'FR', 'World average', '0.13', 'Hunting');
+            CREATE TABLE timestamp (
+                id INTEGER PRIMARY KEY,
+                timestamp INTEGER NOT NULL,
+                sampling_period INTEGER NOT NULL
+            );
+            CREATE TABLE total_data (
+                id INTEGER PRIMARY KEY,
+                timestamp_id INTEGER NOT NULL,
+                total_energy_uj INTEGER
+            );
+            INSERT INTO timestamp VALUES (1, 123456789, 1);
+            INSERT INTO total_data VALUES (1, 1, 3600000000);
+            "#,
+        )
+        .unwrap();
+
+        run_migrations(&mut conn).unwrap();
+
+        let version: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
+        assert_eq!(version, 3);
+        let settings: (String, String, String) = conn
+            .query_row(
+                "SELECT language, carbon_intensity, kwh_cost FROM ui_settings WHERE id = 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            settings,
+            (
+                "EN".to_string(),
+                "Sri Lanka (2022 average)".to_string(),
+                "Sri Lanka automatic domestic tariff".to_string()
+            )
+        );
+        let energy: i64 = conn
+            .query_row("SELECT total_energy_uj FROM total_data WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(energy, 3_600_000_000);
+        let billing_table_exists: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='billing_periods')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(billing_table_exists);
+    }
 }

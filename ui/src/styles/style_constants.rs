@@ -6,6 +6,8 @@ use iced::{
 // Icon font
 /// Raw bytes of the embedded icon font (compiled into the binary).
 pub const ICONS_BYTES: &[u8] = include_bytes!("../../../resources/wattseal-icons.ttf");
+pub const NOTO_SANS_SINHALA_REGULAR_BYTES: &[u8] = include_bytes!("../../../resources/NotoSansSinhala-Regular.ttf");
+pub const NOTO_SANS_SINHALA_BOLD_BYTES: &[u8] = include_bytes!("../../../resources/NotoSansSinhala-Bold.ttf");
 
 /// Raw bytes of the window icon
 
@@ -41,13 +43,13 @@ pub const PADDING_XLARGE: f32 = 24.0;
 
 // Fonts
 pub const FONT_BOLD: Font = Font {
-    family: Family::SansSerif,
+    family: Family::Name("Noto Sans Sinhala"),
     weight: Weight::Bold,
     ..Font::DEFAULT
 };
 
 pub const FONT_MEDIUM: Font = Font {
-    family: Family::SansSerif,
+    family: Family::Name("Noto Sans Sinhala"),
     weight: Weight::Medium,
     ..Font::DEFAULT
 };

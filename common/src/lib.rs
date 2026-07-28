@@ -1,3 +1,4 @@
+pub mod billing;
 pub mod database;
 pub mod logging;
 pub mod singleton;
@@ -15,6 +16,9 @@ macro_rules! clog {
     }};
 }
 
+pub use billing::{
+    BillingPeriod, SRI_LANKA_TARIFF_VERSION, pc_incremental_cost_lkr, sri_lanka_domestic_energy_charge_lkr,
+};
 pub use database::{DATABASE_PATH, Database, DatabaseEntry, DatabaseError, UiSettings, generic_name_for_table};
 pub use singleton::SingletonGuard;
 pub use types::{

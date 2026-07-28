@@ -1,9 +1,9 @@
 use std::{collections::HashMap, time::SystemTime};
 
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Datelike, Duration as ChronoDuration, Local, NaiveDate, TimeZone};
 use common::{
-    AllTimeData, ComputedSensorData, Database, DatabaseEntry, DatabaseError, HardwareInfo, ProcessData, TotalData,
-    UiSettings, generic_name_for_table,
+    AllTimeData, BillingPeriod, ComputedSensorData, Database, DatabaseEntry, DatabaseError, HardwareInfo, ProcessData,
+    SRI_LANKA_TARIFF_VERSION, TotalData, UiSettings, generic_name_for_table, pc_incremental_cost_lkr,
 };
 use iced::{
     Alignment, Element, Length, Subscription, Task, event,
@@ -27,12 +27,13 @@ use crate::{
     },
     themes::AppTheme,
     translations::{
-        app_name, carbon_info_measured, close_dialog_description, close_dialog_title, close_everything, close_ui_only,
-        custom_carbon_invalid, custom_carbon_placeholder, custom_kwh_cost_placeholder, database_migrating_description,
-        database_migrating_title, info_modal_all_time_power, info_modal_all_time_top_consumer,
-        info_modal_current_power, info_modal_current_top_consumer, info_modal_description, info_modal_title,
-        info_modal_top_process, kwh_cost_invalid, modal_close, na, setup_choose_carbon, setup_choose_electricity,
-        setup_choose_language, setup_confirm, setup_welcome_title,
+        app_name, automatic_tariff_note, billing_end_date, billing_error_date_order, billing_error_end_date,
+        billing_error_save, billing_error_start_date, billing_error_units, billing_start_date, carbon_info_measured,
+        close_dialog_description, close_dialog_title, close_everything, close_ui_only, custom_carbon_invalid,
+        custom_carbon_placeholder, database_migrating_description, database_migrating_title, household_units_optional,
+        info_modal_all_time_power, info_modal_all_time_top_consumer, info_modal_current_power,
+        info_modal_current_top_consumer, info_modal_description, info_modal_title, info_modal_top_process, modal_close,
+        na, setup_choose_carbon, setup_choose_electricity, setup_choose_language, setup_confirm, setup_welcome_title,
     },
     types::{AppLanguage, CarbonIntensity, ElectricityCost, TimeRange},
 };
@@ -54,6 +55,13 @@ pub struct App {
     custom_carbon_input: String,
     electricity_cost: ElectricityCost,
     custom_kwh_cost_input: String,
+    household_units_input: String,
+    billing_start_date_input: String,
+    billing_end_date_input: String,
+    billing_periods: Vec<BillingPeriod>,
+    current_period_pc_kwh: f64,
+    current_period_cost_lkr: f64,
+    billing_error: Option<String>,
     show_setup: bool,
     header: Header,
     footer: Footer,
@@ -89,9 +97,9 @@ impl App {
             }
             _ => (
                 AppLanguage::default(),
-                CarbonIntensity::PRESETS[8],
+                CarbonIntensity::SRI_LANKA,
                 AppTheme::default(),
-                ElectricityCost::PRESETS[8],
+                ElectricityCost::DEFAULT,
                 true,
             ),
         };
@@ -101,7 +109,7 @@ impl App {
             String::new()
         };
         let custom_kwh_cost_input = if electricity_cost.is_custom() {
-            format!("{:.4}", electricity_cost.usd_per_kwh)
+            format!("{:.2}", electricity_cost.lkr_per_kwh)
         } else {
             String::new()
         };
@@ -122,6 +130,17 @@ impl App {
         let hardware_info = database.get_hardware_info().unwrap_or_default();
         let dashboard_page = DashboardPage;
         let all_time_data = database.get_all_time_data().unwrap_or_default();
+        let billing_periods = database.load_billing_periods(12).unwrap_or_default();
+        let today = Local::now().date_naive();
+        let latest_end = billing_periods
+            .first()
+            .and_then(|p| Local.timestamp_millis_opt(p.end_timestamp_ms).single())
+            .map(|d| d.date_naive());
+        let billing_start = latest_end.unwrap_or(today - ChronoDuration::days(30));
+        let household_units_input = billing_periods
+            .first()
+            .map(|p| format!("{:.0}", p.household_kwh))
+            .unwrap_or_default();
         let task = Task::done(Message::FetchAllChartsData(TimeRange::default()));
 
         (
@@ -140,6 +159,13 @@ impl App {
                 custom_carbon_input,
                 electricity_cost,
                 custom_kwh_cost_input,
+                household_units_input,
+                billing_start_date_input: billing_start.format("%Y-%m-%d").to_string(),
+                billing_end_date_input: today.format("%Y-%m-%d").to_string(),
+                billing_periods,
+                current_period_pc_kwh: 0.0,
+                current_period_cost_lkr: 0.0,
+                billing_error: None,
                 show_setup,
                 theme,
                 database,
@@ -170,10 +196,17 @@ impl App {
                 settings_open: false,
                 info_modal_open: None,
                 language,
-                carbon_intensity: CarbonIntensity::PRESETS[8],
+                carbon_intensity: CarbonIntensity::SRI_LANKA,
                 custom_carbon_input: String::new(),
-                electricity_cost: ElectricityCost::PRESETS[8],
+                electricity_cost: ElectricityCost::DEFAULT,
                 custom_kwh_cost_input: String::new(),
+                household_units_input: String::new(),
+                billing_start_date_input: String::new(),
+                billing_end_date_input: String::new(),
+                billing_periods: Vec::new(),
+                current_period_pc_kwh: 0.0,
+                current_period_cost_lkr: 0.0,
+                billing_error: None,
                 show_setup: false,
                 theme,
                 database,
@@ -202,6 +235,9 @@ impl App {
                     }
                 }
                 self.refresh_all_time_data();
+                if self.tick_count % 10 == 0 {
+                    self.refresh_current_billing_estimate();
+                }
                 self.tick_count += 1;
                 if self.tick_count % 10 == 0 {
                     let table_name = ProcessData::table_name_static();
@@ -304,7 +340,7 @@ impl App {
                         .unwrap_or(0.0);
                     self.electricity_cost = ElectricityCost {
                         label: "Custom",
-                        usd_per_kwh: v,
+                        lkr_per_kwh: v,
                     };
                 } else {
                     self.electricity_cost = ec;
@@ -317,14 +353,46 @@ impl App {
                 if let Some(val) = text.parse::<f64>().ok().filter(|&v| v >= 0.0) {
                     self.electricity_cost = ElectricityCost {
                         label: "Custom",
-                        usd_per_kwh: val,
+                        lkr_per_kwh: val,
                     };
                     self.persist_ui_settings();
                 } else {
                     self.electricity_cost = ElectricityCost {
                         label: "Custom",
-                        usd_per_kwh: 0.0,
+                        lkr_per_kwh: 0.0,
                     };
+                }
+                Task::none()
+            }
+            Message::HouseholdUnitsInput(text) => {
+                self.household_units_input = text;
+                self.billing_error = None;
+                Task::none()
+            }
+            Message::BillingStartDateInput(text) => {
+                self.billing_start_date_input = text;
+                self.billing_error = None;
+                Task::none()
+            }
+            Message::BillingEndDateInput(text) => {
+                self.billing_end_date_input = text;
+                self.billing_error = None;
+                Task::none()
+            }
+            Message::SaveBillingPeriod => {
+                self.save_billing_period();
+                Task::none()
+            }
+            Message::EditNewestBillingPeriod => {
+                if let Some(period) = self.billing_periods.first() {
+                    self.household_units_input = format!("{:.2}", period.household_kwh);
+                    if let Some(start) = Local.timestamp_millis_opt(period.start_timestamp_ms).single() {
+                        self.billing_start_date_input = start.format("%Y-%m-%d").to_string();
+                    }
+                    if let Some(end) = Local.timestamp_millis_opt(period.end_timestamp_ms).single() {
+                        self.billing_end_date_input = end.format("%Y-%m-%d").to_string();
+                    }
+                    self.billing_error = None;
                 }
                 Task::none()
             }
@@ -374,6 +442,9 @@ impl App {
             Message::ConfirmSetup => {
                 self.show_setup = false;
                 self.persist_ui_settings();
+                if !self.household_units_input.trim().is_empty() {
+                    self.save_billing_period();
+                }
                 Task::none()
             }
             Message::CloseRequested => {
@@ -433,7 +504,9 @@ impl App {
                 &self.all_time_data,
                 self.language,
                 self.carbon_intensity,
-                self.electricity_cost.usd_per_kwh,
+                self.current_period_cost_lkr,
+                self.current_period_pc_kwh,
+                self.billing_reminder_due(),
             ),
             Page::Info => self.info_page.view(&self.hardware_info, self.theme, self.language),
         };
@@ -454,6 +527,11 @@ impl App {
                     &self.custom_carbon_input,
                     self.electricity_cost,
                     &self.custom_kwh_cost_input,
+                    &self.household_units_input,
+                    &self.billing_start_date_input,
+                    &self.billing_end_date_input,
+                    &self.billing_periods,
+                    self.billing_error.as_deref(),
                 ),
                 Message::CloseSettings,
             )
@@ -736,6 +814,82 @@ impl App {
         }
     }
 
+    fn refresh_current_billing_estimate(&mut self) {
+        let Some(latest) = self.billing_periods.first() else {
+            self.current_period_pc_kwh = 0.0;
+            self.current_period_cost_lkr = 0.0;
+            return;
+        };
+        let now_ms = Local::now().timestamp_millis();
+        self.current_period_pc_kwh = self
+            .database
+            .total_energy_kwh_between(latest.end_timestamp_ms, now_ms)
+            .unwrap_or(0.0);
+        let elapsed_days = ((now_ms - latest.end_timestamp_ms) / 86_400_000).max(1) as u32;
+        let forecast_household = latest.household_kwh * f64::from(elapsed_days) / 30.0;
+        self.current_period_cost_lkr =
+            pc_incremental_cost_lkr(forecast_household, self.current_period_pc_kwh, elapsed_days);
+    }
+
+    fn save_billing_period(&mut self) {
+        let household_kwh = match self
+            .household_units_input
+            .trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|v| *v >= 0.0)
+        {
+            Some(value) => value,
+            None => {
+                self.billing_error = Some(billing_error_units(self.language).to_string());
+                return;
+            }
+        };
+        let Some(start_date) = parse_local_date(&self.billing_start_date_input) else {
+            self.billing_error = Some(billing_error_start_date(self.language).to_string());
+            return;
+        };
+        let Some(end_date) = parse_local_date(&self.billing_end_date_input) else {
+            self.billing_error = Some(billing_error_end_date(self.language).to_string());
+            return;
+        };
+        if end_date <= start_date {
+            self.billing_error = Some(billing_error_date_order(self.language).to_string());
+            return;
+        }
+
+        let start_ms = local_midnight_millis(start_date);
+        let end_ms = local_midnight_millis(end_date);
+        let billing_days = (end_date - start_date).num_days().max(1) as u32;
+        let pc_kwh = self.database.total_energy_kwh_between(start_ms, end_ms).unwrap_or(0.0);
+        let pc_cost_lkr = pc_incremental_cost_lkr(household_kwh, pc_kwh, billing_days);
+        let period = BillingPeriod {
+            id: 0,
+            start_timestamp_ms: start_ms,
+            end_timestamp_ms: end_ms,
+            household_kwh,
+            pc_kwh,
+            pc_cost_lkr,
+            tariff_version: SRI_LANKA_TARIFF_VERSION.to_string(),
+        };
+        if self.database.save_billing_period(&period).is_err() {
+            self.billing_error = Some(billing_error_save(self.language).to_string());
+            return;
+        }
+        self.billing_periods = self.database.load_billing_periods(12).unwrap_or_default();
+        self.billing_error = None;
+        self.billing_start_date_input = end_date.format("%Y-%m-%d").to_string();
+        self.billing_end_date_input = (end_date + ChronoDuration::days(30)).format("%Y-%m-%d").to_string();
+        self.refresh_current_billing_estimate();
+    }
+
+    fn billing_reminder_due(&self) -> bool {
+        self.billing_periods
+            .first()
+            .map(|period| Local::now().timestamp_millis() >= period.end_timestamp_ms + 30 * 86_400_000)
+            .unwrap_or(true)
+    }
+
     fn retry_database_migration(&mut self) -> Task<Message> {
         if !self.database.is_schema_current().unwrap_or(false) {
             return Task::none();
@@ -757,7 +911,7 @@ impl App {
             self.carbon_intensity.label.to_string()
         };
         let kwh_str = if self.electricity_cost.is_custom() {
-            format!("{}", self.electricity_cost.usd_per_kwh)
+            format!("{}", self.electricity_cost.lkr_per_kwh)
         } else {
             self.electricity_cost.label.to_string()
         };
@@ -852,48 +1006,38 @@ impl App {
             ci_picker.into()
         };
 
-        let custom_kwh_valid = self
-            .custom_kwh_cost_input
-            .parse::<f64>()
-            .ok()
-            .filter(|&v| v >= 0.0)
-            .is_some();
-
-        let ec_label = Text::new(setup_choose_electricity(language)).size(FONT_SIZE_BODY);
-        let ec_picker = pick_list(
-            ElectricityCost::PRESETS.to_vec(),
-            Some(self.electricity_cost),
-            Message::ChangeElectricityCost,
-        )
-        .width(Length::Fill)
-        .padding(8);
-
-        let electricity_section: Element<'_, Message, AppTheme> = if self.electricity_cost.is_custom() {
-            let input = text_input(custom_kwh_cost_placeholder(language), &self.custom_kwh_cost_input)
-                .on_input(Message::CustomKwhCostInput)
-                .width(Length::Fill)
-                .padding(8);
-            let mut col = Column::new().spacing(SPACING_SMALL).push(ec_picker).push(
+        let billing_label = Text::new(setup_choose_electricity(language)).size(FONT_SIZE_BODY);
+        let billing_inputs = Column::new()
+            .spacing(SPACING_SMALL)
+            .push(
+                text_input(household_units_optional(language), &self.household_units_input)
+                    .on_input(Message::HouseholdUnitsInput)
+                    .width(Length::Fill)
+                    .padding(8),
+            )
+            .push(
                 Row::new()
-                    .spacing(4)
-                    .align_y(Alignment::Center)
-                    .push(input)
-                    .push(Text::new("$/kWh").size(FONT_SIZE_SMALL).class(TextStyle::Muted)),
+                    .spacing(SPACING_SMALL)
+                    .push(
+                        text_input(billing_start_date(language), &self.billing_start_date_input)
+                            .on_input(Message::BillingStartDateInput)
+                            .width(Length::Fill)
+                            .padding(8),
+                    )
+                    .push(
+                        text_input(billing_end_date(language), &self.billing_end_date_input)
+                            .on_input(Message::BillingEndDateInput)
+                            .width(Length::Fill)
+                            .padding(8),
+                    ),
+            )
+            .push(
+                Text::new(automatic_tariff_note(language))
+                    .size(FONT_SIZE_SMALL)
+                    .class(TextStyle::Muted),
             );
-            if !self.custom_kwh_cost_input.is_empty() && !custom_kwh_valid {
-                col = col.push(
-                    Text::new(kwh_cost_invalid(language))
-                        .size(FONT_SIZE_SMALL)
-                        .class(TextStyle::Muted),
-                );
-            }
-            col.into()
-        } else {
-            ec_picker.into()
-        };
 
-        let can_confirm = (!self.carbon_intensity.is_custom() || custom_input_valid)
-            && (!self.electricity_cost.is_custom() || custom_kwh_valid);
+        let can_confirm = !self.carbon_intensity.is_custom() || custom_input_valid;
         let confirm_btn = button(Text::new(setup_confirm(language)).size(FONT_SIZE_BODY))
             .class(ButtonStyle::Standard)
             .on_press_maybe(can_confirm.then_some(Message::ConfirmSetup));
@@ -906,8 +1050,8 @@ impl App {
             .push(lang_picker)
             .push(ci_label)
             .push(carbon_section)
-            .push(ec_label)
-            .push(electricity_section)
+            .push(billing_label)
+            .push(billing_inputs)
             .push(confirm_btn);
 
         Container::new(content)
@@ -925,4 +1069,16 @@ fn from_db(
         .into_iter()
         .map(|(ts, data)| (ts.into(), data))
         .collect()
+}
+
+fn parse_local_date(value: &str) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d").ok()
+}
+
+fn local_midnight_millis(date: NaiveDate) -> i64 {
+    Local
+        .with_ymd_and_hms(date.year(), date.month(), date.day(), 0, 0, 0)
+        .earliest()
+        .map(|dt| dt.timestamp_millis())
+        .unwrap_or(0)
 }

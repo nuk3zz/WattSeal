@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use common::{AllTimeData, DatabaseEntry, ProcessData, TotalData};
 use iced::{
-    Alignment, Element, Length, Padding,
+    Alignment, Element, Length, Padding, Size,
     alignment::{Horizontal, Vertical},
-    widget::{Column, Container, Row, Scrollable, Text, button, rule},
+    widget::{Column, Container, Row, Scrollable, Text, button, responsive, rule},
 };
 
 use crate::{
@@ -16,12 +16,15 @@ use crate::{
         scrollable::ScrollableStyle,
         style_constants::{
             FONT_BOLD, FONT_SIZE_BODY, FONT_SIZE_LARGE, FONT_SIZE_SUBTITLE, FONT_SIZE_TITLE, PADDING_LARGE,
-            PADDING_MEDIUM, SPACING_LARGE, SPACING_SMALL, SPACING_XLARGE,
+            PADDING_MEDIUM, SPACING_LARGE, SPACING_SMALL,
         },
         text::TextStyle,
     },
     themes::AppTheme,
-    translations::{all_time, current_power_consumption, electricity_bill, emissions, zero_carbon_intensity_warning},
+    translations::{
+        all_time, current_power_consumption, electricity_bill, emissions, enter_latest_bill, recorded_pc_kwh,
+        zero_carbon_intensity_warning,
+    },
     types::{AppLanguage, CarbonIntensity},
 };
 
@@ -35,32 +38,39 @@ impl DashboardPage {
         all_time_data: &'a AllTimeData,
         language: AppLanguage,
         carbon_intensity: CarbonIntensity,
-        kwh_cost_per_kwh: f64,
+        current_period_cost_lkr: f64,
+        current_period_pc_kwh: f64,
+        billing_reminder_due: bool,
     ) -> Element<'a, Message, AppTheme> {
-        let content = Column::new()
-            .spacing(SPACING_XLARGE)
-            .padding(Padding::from(PADDING_LARGE))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .push(self.view_power_summary(sensors, all_time_data, language, carbon_intensity, kwh_cost_per_kwh));
-
-        let additional_content = Column::new()
-            .spacing(SPACING_XLARGE)
-            .padding(Padding::from(PADDING_LARGE))
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .push(self.chart_or_placeholder(sensors, None, TotalData::table_name_static(), 300.0, false, language))
-            .push(self.view_process_summary(sensors, language))
-            .push(self.view_component_cards(sensors));
-
-        content
-            .push(
-                Scrollable::new(additional_content)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .class(ScrollableStyle::Standard),
-            )
-            .into()
+        responsive(move |size| {
+            let columns = dashboard_columns(size.width);
+            let card_count = sensors.len().max(1);
+            let rows = card_count.div_ceil(columns);
+            let chart_height = dashboard_chart_height(size, rows);
+            let grid = self.view_sensor_grid(sensors, columns, chart_height, language);
+            Column::new()
+                .spacing(SPACING_LARGE)
+                .padding(Padding::from(PADDING_LARGE))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .push(self.view_power_summary(
+                    sensors,
+                    all_time_data,
+                    language,
+                    carbon_intensity,
+                    current_period_cost_lkr,
+                    current_period_pc_kwh,
+                    billing_reminder_due,
+                ))
+                .push(
+                    Scrollable::new(grid)
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .class(ScrollableStyle::Standard),
+                )
+                .into()
+        })
+        .into()
     }
 
     fn view_power_summary<'a>(
@@ -69,7 +79,9 @@ impl DashboardPage {
         all_time_data: &'a AllTimeData,
         language: AppLanguage,
         carbon_intensity: CarbonIntensity,
-        kwh_cost_per_kwh: f64,
+        current_period_cost_lkr: f64,
+        current_period_pc_kwh: f64,
+        billing_reminder_due: bool,
     ) -> Element<'a, Message, AppTheme> {
         let power_value = format!(
             "{:.1}",
@@ -112,8 +124,6 @@ impl DashboardPage {
             .unwrap_or(0.0);
 
         let carbon_grams = wh_to_co2_grams(total_energy_wh, carbon_intensity.g_per_kwh);
-        let bill_usd = total_energy_wh / 1000.0 * kwh_cost_per_kwh;
-
         let help_button = button(Text::new("?").size(FONT_SIZE_BODY).font(FONT_BOLD))
             .class(ButtonStyle::InfoHelp)
             .on_press(Message::OpenInfoModal("carbon_emissions".to_string()))
@@ -154,15 +164,27 @@ impl DashboardPage {
             );
         }
 
-        let bill_col = Column::new()
+        let mut bill_col = Column::new()
             .spacing(SPACING_SMALL)
             .align_x(Alignment::Center)
             .push(metric_tile(
                 electricity_bill(language),
-                format!("{:.2}", bill_usd.max(0.0)),
-                "$",
+                format!("{:.2}", current_period_cost_lkr.max(0.0)),
+                "Rs.",
                 TextStyle::Primary,
-            ));
+            ))
+            .push(
+                Text::new(recorded_pc_kwh(language, current_period_pc_kwh.max(0.0)))
+                    .size(FONT_SIZE_BODY)
+                    .class(TextStyle::Muted),
+            );
+        if billing_reminder_due {
+            bill_col = bill_col.push(
+                button(Text::new(enter_latest_bill(language)).size(FONT_SIZE_BODY))
+                    .class(ButtonStyle::Standard)
+                    .on_press(Message::OpenSettings),
+            );
+        }
 
         let side = Row::new()
             .width(Length::FillPortion(1))
@@ -186,94 +208,79 @@ impl DashboardPage {
             .into()
     }
 
-    fn view_process_summary<'a>(
+    fn view_sensor_grid<'a>(
         &'a self,
         sensors: &'a HashMap<String, SensorState>,
+        columns: usize,
+        chart_height: f32,
         language: AppLanguage,
     ) -> Element<'a, Message, AppTheme> {
-        let process_data = sensors.get(ProcessData::table_name_static());
+        let mut ordered: Vec<(&String, &SensorState)> = sensors.iter().collect();
+        ordered.sort_by_key(|(name, _)| sensor_priority(name));
 
-        if let Some(process_card) = process_data.and_then(|p| Some(p.sensor_visual_card(None, 300.0, false))) {
-            process_card
-        } else {
-            no_data_placeholder(language)
-        }
-    }
-
-    fn view_component_cards<'a>(&'a self, sensors: &'a HashMap<String, SensorState>) -> Element<'a, Message, AppTheme> {
-        let mut column = Column::new().spacing(SPACING_LARGE).width(Length::Fill);
-
-        let mut sensors: Vec<(&String, &SensorState)> = sensors
-            .iter()
-            .filter(|(table_name, _)| {
-                *table_name != TotalData::table_name_static() && *table_name != ProcessData::table_name_static()
-            })
-            .collect();
-
-        fn priority(name: &str) -> usize {
-            let lower = name.to_lowercase();
-            if lower.contains("cpu") {
-                0
-            } else if lower.contains("gpu") {
-                1
-            } else if lower.contains("ram") {
-                2
-            } else if lower.contains("disk") {
-                3
-            } else if lower.contains("network") {
-                4
-            } else {
-                5
-            }
-        }
-
-        sensors.sort_by_key(|(name, _)| (priority(name.as_str()), *name));
-
+        let mut grid = Column::new().spacing(SPACING_LARGE).width(Length::Fill);
         let mut row = Row::new().spacing(SPACING_LARGE).width(Length::Fill);
-        let mut items_in_row = 0usize;
-
-        for (i, (_, sensor)) in sensors.into_iter().enumerate() {
-            let card = sensor.sensor_visual_card(None, 200.0, true);
-
-            row = row.push(card);
-            items_in_row += 1;
-
-            if i % 2 == 1 {
-                column = column.push(row);
+        let mut in_row = 0usize;
+        for (_, sensor) in ordered {
+            row = row.push(
+                Container::new(sensor.sensor_visual_card(None, chart_height, true)).width(Length::FillPortion(1)),
+            );
+            in_row += 1;
+            if in_row == columns {
+                grid = grid.push(row);
                 row = Row::new().spacing(SPACING_LARGE).width(Length::Fill);
-                items_in_row = 0;
+                in_row = 0;
             }
         }
-
-        if items_in_row % 2 == 1 {
-            row = row.push(Row::new().spacing(SPACING_LARGE).width(Length::Fill));
+        if in_row > 0 {
+            for _ in in_row..columns {
+                row = row.push(Container::new(Text::new("")).width(Length::FillPortion(1)));
+            }
+            grid = grid.push(row);
         }
-
-        if items_in_row > 0 {
-            column = column.push(row);
+        if sensors.is_empty() {
+            grid = grid.push(no_data_placeholder(language));
         }
-
-        Container::new(column)
-            .width(Length::Fill)
-            .padding(Padding::from(PADDING_LARGE))
-            .class(ContainerStyle::Card)
-            .into()
+        grid.into()
     }
+}
 
-    fn chart_or_placeholder<'a>(
-        &'a self,
-        sensors: &'a HashMap<String, SensorState>,
-        title: Option<&'static str>,
-        table_name: &str,
-        height: f32,
-        show_usage: bool,
-        language: AppLanguage,
-    ) -> Element<'a, Message, AppTheme> {
-        sensors
-            .get(table_name)
-            .map(|c| c.sensor_visual_card(title, height, show_usage))
-            .unwrap_or_else(|| no_data_placeholder(language))
+fn sensor_priority(name: &str) -> usize {
+    let lower = name.to_lowercase();
+    if name == TotalData::table_name_static() {
+        0
+    } else if name == ProcessData::table_name_static() {
+        1
+    } else if lower.contains("cpu") {
+        2
+    } else if lower.contains("gpu") {
+        3
+    } else if lower.contains("ram") {
+        4
+    } else if lower.contains("disk") {
+        5
+    } else if lower.contains("network") {
+        6
+    } else {
+        7
     }
+}
+
+pub(crate) fn dashboard_columns(width: f32) -> usize {
+    if width >= 2200.0 {
+        4
+    } else if width >= 1400.0 {
+        3
+    } else if width >= 900.0 {
+        2
+    } else {
+        1
+    }
+}
+
+pub(crate) fn dashboard_chart_height(size: Size, rows: usize) -> f32 {
+    let rows = rows.max(1) as f32;
+    ((size.height - 180.0) / rows - 105.0).clamp(110.0, 220.0)
 }
 
 fn metric_tile<'a>(
@@ -322,4 +329,33 @@ fn format_wh(energy_wh: f64) -> String {
 
 fn format_grams(co2_grams: f64) -> String {
     format!("{:.1}", co2_grams.max(0.0))
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+
+    #[test]
+    fn uses_expected_responsive_breakpoints() {
+        assert_eq!(dashboard_columns(899.0), 1);
+        assert_eq!(dashboard_columns(900.0), 2);
+        assert_eq!(dashboard_columns(1400.0), 3);
+        assert_eq!(dashboard_columns(2200.0), 4);
+    }
+
+    #[test]
+    fn chart_height_stays_readable() {
+        assert_eq!(dashboard_chart_height(Size::new(3440.0, 1440.0), 2), 220.0);
+        assert_eq!(dashboard_chart_height(Size::new(1280.0, 500.0), 4), 110.0);
+    }
+
+    #[test]
+    fn requested_windows_and_dpi_scales_hit_expected_grids() {
+        assert_eq!(dashboard_columns(2560.0), 4);
+        assert_eq!(dashboard_columns(2560.0 / 1.5), 3);
+        assert_eq!(dashboard_columns(1920.0), 3);
+        assert_eq!(dashboard_columns(1920.0 / 1.5), 2);
+        assert_eq!(dashboard_columns(1280.0), 2);
+        assert_eq!(dashboard_columns(1280.0 / 1.5), 1);
+    }
 }

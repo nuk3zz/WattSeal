@@ -10,7 +10,7 @@ pub use purge::averaging_and_purging_data;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 use crate::{
-    AllTimeData,
+    AllTimeData, BillingPeriod,
     types::{
         CPUData, ComputedSensorData, DiskData, EnergyUj, Event, GPUData, GeneralData, HardwareInfo, NetworkData,
         ProcessData, RamData, TotalData,
@@ -18,7 +18,7 @@ use crate::{
 };
 
 pub static DATABASE_PATH: &str = "power_monitoring.db";
-pub const DATABASE_TARGET_VERSION: i32 = 2;
+pub const DATABASE_TARGET_VERSION: i32 = 3;
 pub const LIVE_SAMPLING_PERIOD_SECONDS: i64 = 1;
 pub const HOURLY_SAMPLING_PERIOD_SECONDS: i64 = 3600;
 
@@ -169,6 +169,16 @@ impl Database {
             id              INTEGER PRIMARY KEY,
             component_name  TEXT UNIQUE NOT NULL,
             total_energy_uj INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE TABLE IF NOT EXISTS billing_periods (
+            id                 INTEGER PRIMARY KEY,
+            start_timestamp_ms INTEGER NOT NULL,
+            end_timestamp_ms   INTEGER NOT NULL UNIQUE,
+            household_kwh      REAL NOT NULL,
+            pc_kwh             REAL NOT NULL,
+            pc_cost_lkr        REAL NOT NULL,
+            tariff_version     TEXT NOT NULL,
+            created_at_ms      INTEGER NOT NULL
          );",
         )?;
         Ok(())
@@ -194,8 +204,8 @@ impl Database {
             "CREATE TABLE IF NOT EXISTS ui_settings (
                 id               INTEGER PRIMARY KEY CHECK (id = 1),
                 language         TEXT NOT NULL DEFAULT 'EN',
-                carbon_intensity TEXT NOT NULL DEFAULT 'World average',
-                kwh_cost         TEXT NOT NULL DEFAULT 'World average',
+                carbon_intensity TEXT NOT NULL DEFAULT 'Sri Lanka (2022 average)',
+                kwh_cost         TEXT NOT NULL DEFAULT 'Sri Lanka automatic domestic tariff',
                 theme            TEXT NOT NULL DEFAULT 'Hunting'
             )",
         )?;
@@ -555,6 +565,74 @@ impl Database {
             }
         }
         Ok(AllTimeData { components })
+    }
+
+    /// Sums recorded total-system energy within a billing period.
+    pub fn total_energy_kwh_between(
+        &self,
+        start_timestamp_ms: i64,
+        end_timestamp_ms: i64,
+    ) -> Result<f64, DatabaseError> {
+        let energy_uj: i64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(d.total_energy_uj), 0) \
+             FROM timestamp t \
+             JOIN total_data d ON d.timestamp_id = t.id \
+             WHERE t.timestamp >= ?1 AND t.timestamp < ?2",
+            params![start_timestamp_ms, end_timestamp_ms],
+            |row| row.get(0),
+        )?;
+        Ok(energy_uj.max(0) as f64 / 3_600_000_000_000.0)
+    }
+
+    /// Inserts or updates a completed billing period by its end timestamp.
+    pub fn save_billing_period(&mut self, period: &BillingPeriod) -> Result<(), DatabaseError> {
+        let created_at_ms = to_epoch_millis(SystemTime::now())?;
+        self.conn.execute(
+            "INSERT INTO billing_periods (
+                start_timestamp_ms, end_timestamp_ms, household_kwh, pc_kwh,
+                pc_cost_lkr, tariff_version, created_at_ms
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(end_timestamp_ms) DO UPDATE SET
+                start_timestamp_ms = excluded.start_timestamp_ms,
+                household_kwh = excluded.household_kwh,
+                pc_kwh = excluded.pc_kwh,
+                pc_cost_lkr = excluded.pc_cost_lkr,
+                tariff_version = excluded.tariff_version,
+                created_at_ms = excluded.created_at_ms",
+            params![
+                period.start_timestamp_ms,
+                period.end_timestamp_ms,
+                period.household_kwh,
+                period.pc_kwh,
+                period.pc_cost_lkr,
+                period.tariff_version,
+                created_at_ms
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Returns the newest completed billing periods.
+    pub fn load_billing_periods(&self, limit: usize) -> Result<Vec<BillingPeriod>, DatabaseError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, start_timestamp_ms, end_timestamp_ms, household_kwh,
+                    pc_kwh, pc_cost_lkr, tariff_version
+             FROM billing_periods
+             ORDER BY end_timestamp_ms DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |row| {
+            Ok(BillingPeriod {
+                id: row.get(0)?,
+                start_timestamp_ms: row.get(1)?,
+                end_timestamp_ms: row.get(2)?,
+                household_kwh: row.get(3)?,
+                pc_kwh: row.get(4)?,
+                pc_cost_lkr: row.get(5)?,
+                tariff_version: row.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     /// Dispatches a raw SQL query to the correct typed table reader.

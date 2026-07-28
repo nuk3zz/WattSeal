@@ -14,7 +14,9 @@ use std::borrow::Cow;
 
 use app::App;
 use common::{WINDOW_ICON_BYTES, WINDOW_ICON_TYPE};
-use styles::style_constants::{FONT_MEDIUM, FONT_SIZE_BODY, ICONS_BYTES};
+use styles::style_constants::{
+    FONT_MEDIUM, FONT_SIZE_BODY, ICONS_BYTES, NOTO_SANS_SINHALA_BOLD_BYTES, NOTO_SANS_SINHALA_REGULAR_BYTES,
+};
 
 /// Launches the WattSeal GUI application.
 pub fn run() -> iced::Result {
@@ -22,7 +24,11 @@ pub fn run() -> iced::Result {
         .title(App::title)
         .settings(iced::Settings {
             id: Some(String::from(env!("CARGO_PKG_NAME"))),
-            fonts: vec![Cow::Borrowed(ICONS_BYTES)],
+            fonts: vec![
+                Cow::Borrowed(ICONS_BYTES),
+                Cow::Borrowed(NOTO_SANS_SINHALA_REGULAR_BYTES),
+                Cow::Borrowed(NOTO_SANS_SINHALA_BOLD_BYTES),
+            ],
             default_font: FONT_MEDIUM,
             default_text_size: FONT_SIZE_BODY.into(),
             antialiasing: true,
@@ -33,7 +39,7 @@ pub fn run() -> iced::Result {
             ..Default::default()
         })
         .antialiasing(true)
-        .default_font(Font::with_name("Roboto"))
+        .default_font(Font::with_name("Noto Sans Sinhala"))
         .subscription(App::subscription)
         .theme(App::theme)
         .exit_on_close_request(false)

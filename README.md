@@ -4,16 +4,55 @@
 
 WattSeal shows you a live breakdown of power consumption of your PC, by component and by app. Monitor which hardware is drawing the most energy, which apps are the biggest energy hogs, and how your usage changes over time.
 
-Available in English and French.
+Sri Lankan edition available in English and Sinhala.
 
-[![Windows](https://img.shields.io/badge/Windows-x86__64-0078D4?style=flat-square&logo=windows)](https://github.com/daminoup88/wattseal/releases)
-[![Linux](https://img.shields.io/badge/Linux-x86__64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/daminoup88/wattseal/releases)
-[![macOS](https://img.shields.io/badge/macOS-aarch64-000000?style=flat-square&logo=apple)](https://github.com/daminoup88/wattseal/releases)
+[![Windows](https://img.shields.io/badge/Windows-x86__64-0078D4?style=flat-square&logo=windows)](https://github.com/nuk3zz/WattSeal/releases)
+[![Linux](https://img.shields.io/badge/Linux-x86__64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/nuk3zz/WattSeal/releases)
+[![macOS](https://img.shields.io/badge/macOS-aarch64-000000?style=flat-square&logo=apple)](https://github.com/nuk3zz/WattSeal/releases)
 [![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)](LICENSE)
 
 <img src="resources/dashboard.png" alt="WattSeal app dashboard showing real-time power consumption breakdown by application and component" width="80%" style="border-radius: 12px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1); margin-top: 20px;"/>
 
 </div>
+
+---
+
+## Sri Lankan adaptation
+
+This repository is a Sri Lankan adaptation of
+[Daminoup88/WattSeal](https://github.com/Daminoup88/WattSeal), created as a
+proper GitHub fork so the original authorship and commit history remain linked.
+The original project and this adaptation are distributed under the
+[GNU GPL v3](LICENSE).
+
+This edition adds:
+
+- PC electricity-cost estimates in Sri Lankan rupees (`Rs.` / `LKR`);
+- automatic domestic block-tariff calculation effective 11 May 2026;
+- local billing-period history using household CEB/LECO units and bill dates;
+- Sri Lanka's official 2022 average grid-emissions factor as the default; and
+- complete English/Sinhala UI text with bundled Noto Sans Sinhala fonts;
+- a responsive dashboard designed for standard and ultrawide screens.
+
+Sri Lanka uses block tariffs based on the household's total monthly
+consumption. Enter the units printed on the household bill and its billing
+dates. WattSeal calculates the PC contribution as the household energy charge
+with the recorded PC energy minus the charge without it, so tariff boundaries
+are handled automatically. Fixed monthly charges are excluded because they
+would still be payable without the PC.
+
+Until the next bill is entered, WattSeal uses the previous household total to
+show a clearly marked current-period estimate. Only PC energy recorded while
+the collector is running is included. Check the
+[PUCSL bill calculator](https://www.pucsl.gov.lk/calculator/) for your complete
+electricity bill.
+
+Tariff source:
+[PUCSL Decision on Electricity Tariffs — May 2026](https://www.pucsl.gov.lk/wp-content/uploads/2026/05/Full-Final_Decision-on-Electricity-Tariffs-May-2026.pdf).
+Carbon source:
+[Sri Lanka Sustainable Energy Authority, Energy Balance 2022](https://www.energy.gov.lk/images/energy-balance/energy-balance-2022.pdf).
+The bundled Noto Sans Sinhala fonts are provided under the
+[SIL Open Font License 1.1](resources/NotoSansSinhala-OFL.txt).
 
 ---
 
@@ -35,7 +74,7 @@ Most people have no idea how much electricity their computer actually uses, or w
 
 ### Step 1 — Download
 
-Grab the latest release for your operating system from the **[Releases page](https://github.com/daminoup88/wattseal/releases)**:
+Grab the latest release for your operating system from the **[Releases page](https://github.com/nuk3zz/WattSeal/releases)**:
 
 | Your system | File to download |
 |---|---|
@@ -54,7 +93,7 @@ WattSeal doesn't need administrative privileges to run, but Windows needs a one-
 <details>
 <summary><strong>🪟 Windows</strong></summary>
 
-1. Double-click the downloaded `WattSeal-windows-x86_64.exe` file
+1. Double-click the downloaded `WattSeal-windows.exe` file
 2. If prompted by Windows Defender SmartScreen, click "More info" and then "Run anyway" to launch the app. This is a standard warning for new apps that haven't yet built up reputation on Windows.
 3. If prompted by User Account Control (UAC) to install the CPU MSR driver, click "Yes" to install it (this is a one-time step). If you click "No", WattSeal will still run but CPU power readings will be estimated.
 
@@ -190,7 +229,7 @@ The collector and UI share the same SQLite database file via WAL (Write-Ahead Lo
 
 Clone the repository:
 ```bash
-git clone https://github.com/daminoup88/wattseal.git
+git clone https://github.com/nuk3zz/WattSeal.git
 ```
 
 ```bash
