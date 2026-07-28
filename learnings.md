@@ -26,3 +26,5 @@
 - Release CI intentionally targets Windows x64 first and macOS Apple Silicon
   second. Linux source support remains inherited from upstream, but the Sri
   Lankan edition does not spend CI time on or publish a Linux artifact.
+- Public release documentation should simply present Windows and macOS support
+  without calling attention to platforms outside the selected release scope.

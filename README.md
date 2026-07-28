@@ -131,30 +131,27 @@ Run the app normally, WattSeal will work without admin privileges.
 
 With admin privileges, WattSeal provides the most comprehensive power monitoring experience possible on each platform:
 
-The source retains upstream Linux support, but this Sri Lankan edition does not
-publish or test a Linux release artifact.
-
-|  | Windows | Linux | macOS |
-|---|:---:|:---:|:---:|
-| Full application | ✅ | ✅ | ✅ |
-| CPU energy counters | ✅ | ✅ | Estimated |
-| NVIDIA GPU | ✅ | ✅ | ❌ |
-| AMD GPU | ✅ | ❌ | ❌ |
-| Intel GPU | ✅ | ❌ | ❌ |
-| Other sensors (usage, I/O) | ✅ | ✅ | ✅ |
-| Auto admin elevation | ✅ UAC (one time) | Manual (`sudo`) | Manual |
+|  | Windows | macOS |
+|---|:---:|:---:|
+| Full application | ✅ | ✅ |
+| CPU energy counters | ✅ | Estimated |
+| NVIDIA GPU | ✅ | ❌ |
+| AMD GPU | ✅ | ❌ |
+| Intel GPU | ✅ | ❌ |
+| Other sensors (usage, I/O) | ✅ | ✅ |
+| Auto admin elevation | ✅ UAC (one time) | Manual |
 
 <details>
 <summary><strong>Support without admin privileges</strong></summary>
 
-|  | Windows | Linux | macOS |
-|---|:---:|:---:|:---:|
-| Full application | ✅ | ✅ | ✅ |
-| CPU energy counters | ✅ (after driver install) | Estimated | Estimated |
-| NVIDIA GPU | ✅ | ✅ | ❌ |
-| AMD GPU | ✅ | ❌ | ❌ |
-| Intel GPU | ✅ | ❌ | ❌ |
-| Other sensors (usage, I/O) | ✅ | ✅ | ✅ |
+|  | Windows | macOS |
+|---|:---:|:---:|
+| Full application | ✅ | ✅ |
+| CPU energy counters | ✅ (after driver install) | Estimated |
+| NVIDIA GPU | ✅ | ❌ |
+| AMD GPU | ✅ | ❌ |
+| Intel GPU | ✅ | ❌ |
+| Other sensors (usage, I/O) | ✅ | ✅ |
 
 </details>
 
@@ -202,11 +199,6 @@ The collector and UI share the same SQLite database file via WAL (Write-Ahead Lo
 ## Prerequisites
 
 - **Rust** stable toolchain (version pinned in [`rust-toolchain.toml`](rust-toolchain.toml)).
-- On linux, install the build deps for the tray icon, not needed at runtime but required to build the Linux version:
-
-  ```bash
-  sudo apt install libgtk-3-dev pkg-config libxkbcommon-dev libwayland-dev
-  ```
 
 ---
 
@@ -232,7 +224,7 @@ cargo build --release
 ```
 
 > ⚠️ **Elevated privileges are required** only to install the Windows CPU MSR driver once.
-> Run with administrator rights on Windows (you will be prompted to elevate for driver setup), or use `sudo` on Linux for RAPL access.
+> Run with administrator rights on Windows when prompted for the one-time driver setup.
 
 ---
 
