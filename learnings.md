@@ -23,3 +23,6 @@
 - A newly created GitHub fork may report Actions as enabled while no workflows
   are registered. Reapplying the repository Actions permission registers the
   inherited workflows before the next pull-request synchronization event.
+- Release CI intentionally targets Windows x64 first and macOS Apple Silicon
+  second. Linux source support remains inherited from upstream, but the Sri
+  Lankan edition does not spend CI time on or publish a Linux artifact.
